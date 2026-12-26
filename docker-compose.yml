@@ -6,7 +6,6 @@ services:
       - discovery.type=single-node
       - bootstrap.memory_lock=true
       - 'OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m'
-      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=SaltKup12()
       - plugins.security.disabled=true
       - http.max_content_length=10MB
       - http.cors.enabled=true
@@ -15,6 +14,14 @@ services:
       - http.cors.allow-credentials=true
       - plugins.security.disabled=true
       - OPENSEARCH_PATH_DATA=/data/opensearch
+    # OpenSearch has no OPENSEARCH_INITIAL_ADMIN_PASSWORD_FILE variant, so read the
+    # secret at startup and export it before handing off to the real entrypoint.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - export OPENSEARCH_INITIAL_ADMIN_PASSWORD="$$(cat /run/secrets/opensearch_initial_admin_password)"; exec ./opensearch-docker-entrypoint.sh opensearch
+    secrets:
+      - opensearch_initial_admin_password
     ulimits:
       memlock:
         soft: -1
@@ -51,9 +58,6 @@ services:
     environment:
       - SERVICES=dynamodb,s3 # only run DynamoDB (add others comma-separated if needed)
       - DEFAULT_REGION=ap-southeast-2
-      - AWS_ACCESS_KEY_ID=test
-      - AWS_SECRET_ACCESS_KEY=test
-      - AWS_SESSION_TOKEN=test
       - DEBUG=1
       - DATA_DIR=/data/localstack
     volumes:
@@ -69,9 +73,11 @@ services:
     container_name: postgres
     environment:
       - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
       - POSTGRES_DB=derrops
       - PGDATA=/data/postgres
+    secrets:
+      - postgres_password
     volumes:
       - postgres-data:/data/postgres
     ports:
@@ -80,13 +86,15 @@ services:
       - derrops-network
 
   pgadmin:
-    image: dpage/pgadmin4:latest
+    image: dpage/pgadmin4:9.16
     container_name: pgadmin
     environment:
       - PGADMIN_DEFAULT_EMAIL=admin@derrops.com
-      - PGADMIN_DEFAULT_PASSWORD=postgres
+      - PGADMIN_DEFAULT_PASSWORD_FILE=/run/secrets/pgadmin_default_password
       - PGADMIN_DEFAULT_USER=postgres
       - PGADMIN_CONFIG_SERVER_MODE=False
+    secrets:
+      - pgadmin_default_password
     volumes:
       - pgadmin-data:/var/lib/pgadmin
     ports:
@@ -106,3 +114,11 @@ volumes:
 networks:
   derrops-network:
     driver: bridge
+
+secrets:
+  opensearch_initial_admin_password:
+    file: ./secrets/opensearch_initial_admin_password.txt
+  postgres_password:
+    file: ./secrets/postgres_password.txt
+  pgadmin_default_password:
+    file: ./secrets/pgadmin_default_password.txt
